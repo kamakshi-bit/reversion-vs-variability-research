@@ -1,0 +1,157 @@
+# All analysis settings. Scripts read every number from here.
+paths:
+  raw_kdpp_primary: "data/raw/kdpp/Primary outcome_K-DPP trial.xlsx"
+  raw_kdpp_secondary: "data/raw/kdpp/Secondary outcomes_K-DPP trial.xlsx"
+  raw_skip_rows: 1           # header is on the second row
+  outputs: "outputs"
+  numbers_json: "outputs/data/numbers.json"
+
+# ADA cut-points: stage = normal if value < lower, prediabetes if < upper, else diabetes.
+# digits: round before staging (HbA1c stored as float32, 5.7 -> 5.6999998).
+staging:
+  hba1c: {lower: 5.7, upper: 6.5, digits: 1}
+  fpg:   {lower: 100, upper: 126, digits: 0}
+  ohpg:  {lower: 140, upper: 200, digits: 0}
+  medication_means_diabetes: true
+
+visits: [0, 12, 24]           # months
+tests: [hba1c, fpg, ohpg]     # ohpg = 2-hour OGTT plasma glucose
+
+trial:
+  n_enrolled: 1007
+  n_clusters: 60
+  n_control: 507
+  n_intervention: 500
+  n_screened: 2586
+  n_idrs_pass: 1529
+  idrs_pass_rate: 0.591
+  n_ogtt: 1209
+  n_excluded_diabetes: 202
+  n_baseline_hba1c_diabetes: 52
+  idrs_threshold: 60
+  age_range: [30, 60]
+  exclusion_fpg: 126
+  exclusion_ohpg: 200
+
+seed: 20261129
+n_sims: 1000             # final run (first full run was 200)
+n_boot: 1000
+run_hmm_appendix: true
+n_sims_pilot: 50
+sim_oversample: 3.0        # screening population margin over what selection needs
+calib_reps: 20             # simulated trials per mean-calibration step
+calib_iters: 6
+
+# Null specifications. Primary: glucose on the log scale + one between-person
+# SD scale factor for log glucose, calibrated to the baseline OGTT exclusion
+# share (n_excluded_diabetes / n_ogtt). Sensitivity: uncorrected.
+null_specs:
+  primary:     {log_tests: [fpg, ohpg], scale_tests: [fpg, ohpg]}
+  uncorrected: {log_tests: [], scale_tests: []}
+scale_search: {lo: 1.0, hi: 3.0, steps: 8}
+
+# Pre-specified primary outcomes (Holm across these arm comparisons, per null).
+primary:
+  tests: [hba1c, fpg]
+  transitions: [[prediabetes, normal], [prediabetes, diabetes]]
+exploratory_tests: [ohpg]
+arms: [control, intervention]   # arm difference = intervention - control
+
+sensitivity:
+  a_ohpg_min: 54                               # drop 2hPG values below this (mg/dL)
+  b_who_fpg_lower: 110                         # WHO impaired fasting glucose
+  c_near_cut: {hba1c: 0.1, fpg: 3, ohpg: 3}    # drop values within +/- of a cut-point
+  d_combined_tests: [fpg, hba1c]               # 0->24 staged on the worse of these
+  e_flag: base_hba1c_diab                      # drop these people from HbA1c analyses
+  a2_ohpg_min_drop_ogtt: [fpg, ohpg]           # (a2) drop the whole OGTT visit if 2hPG below a_ohpg_min
+  d_label: secondary                           # (d) secondary analysis, no Holm adjustment
+  f_ipaw_rhs: "arm + base_stage + age + sex + bmi"
+
+calibration_probs: [0.1, 0.25, 0.5, 0.75, 0.9]
+
+ablation_oldspec:          # diagnostic only; superseded, not reported (see decisions.md)
+  run: false
+  n_sims: 200
+
+# Null C, "published short-term variability": structure of primary Null A, but the
+# within-person residual SD is fixed from published sources (see decisions.md).
+# total_cv = sqrt(cvi^2 + cva^2) unless given directly; log-scale SD = sqrt(log(1 + cv^2));
+# for a test on the raw scale, SD = cv * observed baseline mean.
+null_c:
+  name: published_C
+  base: primary_A
+  tests:
+    hba1c:
+      cvi: 0.012   # EFLM meta-analysis, Aarsand et al. 2020, doi:10.1515/almed-2020-0029 (healthy adults)
+      cva: 0.0116  # Bio-Rad D-10 between-run CV at 4.7% HbA1c, Annales de biologie clinique 2008, doi:10.1684/abc.2008.0194
+    fpg:
+      cvi: 0.050   # EFLM meta-analysis, doi:10.1515/almed-2020-0029 (healthy adults)
+      cva: 0.0182  # Roche cobas c501 GLUC3: day-to-day SD 0.08 mmol/L at 4.4 mmol/L, Sci Rep 2015, doi:10.1038/srep08875
+    ohpg:
+      total_cv: 0.167  # within-person CV of 2h glucose, ~2-week repeat OGTT, NHANES III, Selvin et al. 2007, doi:10.1001/archinte.167.14.1545
+
+n_cores: 6                 # parallel simulations (seeds are per simulation, so results do not depend on this)
+
+null_labels:               # how each null is labelled in tables
+  primary_A: "primary"
+  primary_B: "primary"
+  uncorrected_A: "sensitivity (uncorrected)"
+  uncorrected_B: "sensitivity (uncorrected)"
+  published_C: "secondary (added after calibration)"
+  published_CLT_L1: "sensitivity of C: long-term HbA1c CVA, QC level 1"
+  published_CLT_L2: "sensitivity of C: long-term HbA1c CVA, QC level 2"
+
+tipping:                   # Null C tipping point (secondary)
+  n_sims: 200
+  step: {hba1c: 0.0025, fpg: 0.005}       # CV grid step (0.25 and 0.5 percentage points)
+  scale_search: {lo: 1.2, hi: 2.4, steps: 6}
+  reference: {hba1c_t2d_cv: 0.083}        # doi:10.1371/journal.pone.0289085, reference row only
+
+# Null C-LT (sensitivity, secondary): as Null C, but the HbA1c analytical CV is the
+# long-term (8-month, single-lot) Bio-Rad D-10 CV from internal QC, Lab Med 2026,
+# doi:10.1093/labmed/lmag052. QC level concentrations are not stated in the abstract
+# (full text not open access), so both levels are run. FPG keeps the short-term CVA:
+# no citable long-term figure was found.
+null_c_lt:
+  published_CLT_L1: {hba1c_cva: 0.0304}   # QC level 1 ("lower concentration")
+  published_CLT_L2: {hba1c_cva: 0.0134}   # QC level 2
+n_sims_compare: 200        # Table S5: classifications at 200 vs n_sims
+hmm:                       # appendix: misclassification HMM, default settings, not tuned
+  maxit: 10000
+  n_recovery: 50
+
+reverters:
+  nulls: [primary_A, primary_B, published_C, published_CLT_L1, published_CLT_L2]
+  min_events: 5            # groups with fewer events are marked low-information
+
+# ---- CHARLS replication (secondary; FPG primary, HbA1c descriptives only). See decisions.md "CHARLS".
+charls:
+  raw: "datasets/charls/raw"
+  outputs: "outputs/charls"
+  visits: [2011, 2015]
+  min_age: 45
+  fpg_min: 40                  # fasting glucose below this (mg/dL) excluded at that wave
+  fpg_min_sens: 54             # sensitivity, as K-DPP (a)
+  hba1c_low: 4.0               # HbA1c descriptives shown with and without values below this
+  n_sims: 1000
+  n_boot: 1000
+  tipping_n_sims: 200
+  cvi_fpg: 0.050               # EFLM, doi:10.1515/almed-2020-0029 (as K-DPP)
+  nulls:
+    charls_C:    {cva: {"2011": 0.018, "2015": 0.025}}   # 2011 guide p.6 between-assay; Chen 2019 Table 1 between-assay, doi:10.1093/aje/kwz170
+    charls_C_LT: {cva: {"2011": 0.018, "2015": 0.05}}    # 2015: cumulative interassay ~5%, Chen 2019 p.1873
+  tipping_cvi_step: 0.005
+  recal_b: {from: 0.90, to: 1.10, by: 0.01}
+  ipaw_rhs: "base_stage + age + sex + urban"
+  near_cut_fpg: 3              # as K-DPP (c)
+  hba1c_label: "not analysable for transitions: 2011 frozen-sample bias and lab change"
+
+# K-DPP mixture sensitivity (FPG and 2hPG; rule in decisions.md). Calibration to enrolled
+# baseline deciles + OGTT exclusion share only.
+mixture_kdpp:
+  tests: [fpg, ohpg]
+  obj_reps: 4            # simulated trials per objective evaluation (common random numbers)
+  obj_seed: 20261130
+  excl_penalty: 1000     # weight on (simulated - target exclusion share)^2
+  maxit: 3000            # Nelder-Mead evaluations
+  supp_label: "not accepted; shown to test dependence on the shape assumption"
