@@ -1,0 +1,38 @@
+# Raw data and regenerated outputs: folders ship empty (.gitkeep only)
+data/raw/kdpp/*
+datasets/charls/raw/*/*
+datasets/charls/docs/
+datasets/K-DPP/
+outputs/tables/*
+outputs/charls/tables/*
+outputs/data/*
+outputs/charls/data/*
+outputs/figures/*
+outputs/manuscript_numbers.md
+figures/final/*
+figures/figure_values_check.csv
+!.gitkeep
+*.dta
+*.xlsx
+*.rds
+*.RData
+.RData
+.Rhistory
+
+# R / renv / editor
+.Rproj.user/
+renv/library/
+renv/staging/
+renv/local/
+renv/cellar/
+
+# Secrets
+.Renviron
+.env
+.env.*
+
+# OS / Python
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
